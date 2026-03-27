@@ -1,5 +1,8 @@
 package com.github.t0in4.fraud.detection;
 
+import com.github.t0in4.fraud.detection.stub.FraudDetection;
+import com.github.t0in4.fraud.detection.stub.FraudRes;
+import com.github.t0in4.fraud.detection.stub.TxDetails;
 import io.quarkus.grpc.GrpcClient;
 import io.quarkus.runtime.Startup;
 import io.smallrye.mutiny.Uni;
@@ -16,6 +19,8 @@ import java.util.Map;
 
 @Path("/fraud")
 public class TransactionResource {
+    @GrpcClient
+    FraudDetection fraud; // used in application.properties file
 
     static Map<String, TransactionDetails> txs = new HashMap<>();
     static Map<String, Boolean> fraudTxs = new HashMap<>();
@@ -71,4 +76,25 @@ public class TransactionResource {
             throw e;
         }
     }
+
+    // new endpoint using gRPC instead of REST
+    @GET
+    @Path("/grpc/{txId}")
+    public Uni<FraudResponse> detectFraudGrpcClient(
+            @PathParam("txId") String txId) {
+        final TransactionDetails tx = findTransactionById(txId);
+        final TxDetails txDetails = TxDetails.newBuilder()
+                .setTxId(txId)
+                .setDistanceFromLastTransaction(tx.distanceFromLastTransaction())
+                .setRatioToMedianPrice(tx.ratioToMedianPrice())
+                .setOnlineOrder(tx.onlineOrder())
+                .setUsedChip(tx.usedChip())
+                .setUsedPinNumber(tx.usedPinNumber())
+                .build();
+        final Uni<FraudRes> predicted = fraud.predict(txDetails);
+        return predicted
+                .onItem()
+                .transform(fr -> new FraudResponse(fr.getTxId(), fr.getFraud()));
+    }
+
 }
